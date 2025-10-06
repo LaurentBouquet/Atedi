@@ -20,28 +20,23 @@ use Doctrine\ORM\EntityManagerInterface;
 use App\Repository\BillingLineRepository;
 use App\Entity\SoftwareInterventionReport;
 use App\Repository\InterventionRepository;
-use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Annotation\Route;
 use App\Repository\SoftwareInterventionReportRepository;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 
-/**
- * @Route("/intervention")
- */
+#[Route('/intervention')]
 class InterventionController extends AbstractController
 {
     private $atediHelper;
 
-    public function __construct(AtediHelper $AtediHelper)
+    public function __construct(AtediHelper $atediHelper)
     {
-        $this->atediHelper = $AtediHelper;
+        $this->atediHelper = $atediHelper;
     }
 
-    /**
-     * @Route("/", name="intervention_index", methods={"GET"})
-     */
+    #[Route("/", name: "intervention_index", methods: ["GET"])]
     public function index(InterventionRepository $interventionRepository): Response
     {
         return $this->render('intervention/index.html.twig', [
@@ -49,31 +44,43 @@ class InterventionController extends AbstractController
         ]);
     }
 
-    /**
-     * @Route("/new", name="intervention_new", methods={"GET","POST"})
-     */
-    function new(Request $request, ClientRepository $cr, EntityManagerInterface $em): Response
+    #[Route("/new", name: "intervention_new", methods: ["GET","POST"])]
+    public function new(Request $request, ClientRepository $cr, EntityManagerInterface $em): Response
     {
-        $em = $em;
+        // $em = $em;
 
         $intervention = new Intervention();
         $interventionReport = new InterventionReport();
 
-        $form = $this->createForm(InterventionType::class, $intervention);
+        if ($request->query->has('client-id')) {
+            $clientId = $request->query->getInt('client-id');
+            // Vous pouvez utiliser getInt() pour obtenir directement un entier
+        } else {
+            // Définir une valeur par défaut si le paramètre client-id n'est pas présent
+            $clientId = null; // ou une autre valeur par défaut selon votre logique
+        }
+
+        $form = $this->createForm(InterventionType::class, $intervention, [
+            'clientId' => $clientId,
+        ]);
         $form->handleRequest($request);
+
+
 
         if ($form->isSubmitted() && $form->isValid()) {
 
             $interventionReport->setStep(1);
             $em->persist($interventionReport);
-            $em->flush();
+            // $em->flush();
 
             $intervention->setInterventionReport($interventionReport);
 
             $totalPrice = $this->atediHelper->strTotalPrice($intervention);
-
             $intervention->setTotalPrice($totalPrice);
             $em->persist($intervention);
+
+            //dump($intervention);
+
             $em->flush();
 
             return $this->redirectToRoute('intervention_show', [
@@ -87,11 +94,10 @@ class InterventionController extends AbstractController
         ]);
     }
 
-    /**
-     * @Route("/{id}", name="intervention_show", methods={"GET","POST"})
-     */
+    #[Route("/{id}", name: "intervention_show", methods: ["GET","POST"])]
     public function show(Request $request, Intervention $intervention, EntityManagerInterface $em, SoftwareRepository $sr, ActionRepository $ar, SoftwareInterventionReportRepository $sirr, BillingLineRepository $blr, DolibarrHelper $dolibarrHelper): Response
     {
+        // $em = $em;
         $theStatus = $intervention->getStatus();
 
         if ($request->request->has('status')) {
@@ -104,15 +110,7 @@ class InterventionController extends AbstractController
                         $intervention->getInterventionReport()->setStep(1);
                         $intervention->setStatus($newStatus);
                         $intervention->setReturnDate(null);
-                        break;
-
-                    case "En cours":
-                        $intervention->getInterventionReport()->setStep(1);
-                        $intervention->setStatus($newStatus);
-                        if ($theStatus == "Terminée") {
-                            $intervention->setReturnDate(null);
-                        }
-                        break;
+                    break;
 
                     case "En cours":
                         $intervention->getInterventionReport()->setStep(1);
@@ -123,15 +121,14 @@ class InterventionController extends AbstractController
                     break;
 
                     case "Terminée":
-                        if ($intervention->getInterventionReport()->getStep() == 8 && $intervention->getReturnDate()) {
+                        if ( $intervention->getInterventionReport()->getStep() == 9 && $intervention->getReturnDate() ) {                           
                             $intervention->setStatus($newStatus);
                             $em->persist($intervention);
                             $em->flush();
-
                             // 1) Recherche/création du client dans Dolibarr
                             $dolibarrClientId = $dolibarrHelper->getDolibarrClientId($intervention->getClient());
                             if (isset($dolibarrClientId)) {
-                                // $this->addFlash('success', "L'ID du client '" . $intervention->getClient()->getLastName() . "'est : '" . $dolibarrClientId . "'");
+                                 $this->addFlash('success', "L'ID du client '" . $intervention->getClient()->getLastName() . "' est : '" . $dolibarrClientId . "'");
                                 
                                 // 2) Recherche/création du (ou des) service(s) dans Dolibarr
                                 $dolibarrProductServiceId = null;
@@ -140,7 +137,7 @@ class InterventionController extends AbstractController
                                     $dolibarrProductServiceId = $dolibarrHelper->getDolibarrProductServiceId($task, 'service');
                                     if (isset($dolibarrProductServiceId)) {
                                         $dolibarrLignesFacture[$dolibarrProductServiceId] = $task;
-                                        // $this->addFlash('success', "L'ID du service '" . $task->getTitle() . "' est : '" . $dolibarrClientId . "'");
+                                        $this->addFlash('success', "L'ID du service '" . $task->getTitle() . "' est : '" . $dolibarrProductServiceId . "'");
                                     } else {
                                         $this->addFlash('error', "Une erreur est intervenue, le service '" . $task->getTitle() . "' n'a pas été trouvé/créé dans Dolibarr.");
                                     }
@@ -156,7 +153,7 @@ class InterventionController extends AbstractController
 
                                 // 3) Création de la facture dans Dolibarr                                                
                                 if (sizeof($dolibarrLignesFacture) > 0) {
-                                    // $this->addFlash('info', "Création de la facture dans Dolibarr...");
+                                    /// $this->addFlash('info', "Création de la facture dans Dolibarr...");
                                     $dolibarrFactureId = $dolibarrHelper->getDolibarrFactureId($intervention, $dolibarrClientId, $dolibarrLignesFacture);
                                     if (isset($dolibarrFactureId)) {
                                         $this->addFlash('success', "La facture (PROV" . $dolibarrFactureId . ") a été créée dans Dolibarr.");
@@ -170,11 +167,11 @@ class InterventionController extends AbstractController
                             }
 
                             // @todo à remettre
-                            // return $this->redirectToRoute('index');
+                            return $this->redirectToRoute('index');                        
                         }
                         break;
                 }
-
+        
                 $em->persist($intervention);
                 $em->flush();
             }
@@ -183,9 +180,9 @@ class InterventionController extends AbstractController
         if ($request->request->has('return-date')) {
             $returnDate = $request->request->get('return-date');
             $intervention->setReturnDate(new \DateTime());
-
+        
             $em->persist($intervention);
-            $em->flush();
+            $em->flush();  
         }
 
         if ($request->request->has('download')) {
@@ -214,16 +211,16 @@ class InterventionController extends AbstractController
                     // Load HTML to Dompdf
                     $dompdf->loadHtml($html);
 
-                    // (Optional) Setup the paper size and orientation 'portrait' or 'portrait'
+                    // (Optional) Setup the paper size and orientation 'portrai<t' or 'portrait'
                     $dompdf->setPaper('A4', 'portrait');
 
                     // Render the HTML as PDF
                     $dompdf->render();
 
-                    $pdfName = $intervention->getClient()->getLastName() . '-DEMANDE-' . time() . '.pdf';
+                    $pdfName = $intervention->getClient()->getLastName().'-DEMANDE-'.time().'.pdf';
                     // Output the generated PDF to Browser (force download)
                     $dompdf->stream($pdfName, [
-                        "Attachment" => true,
+                        "Attachment" => true
                     ]);
                     break;
 
@@ -259,12 +256,64 @@ class InterventionController extends AbstractController
                     // Render the HTML as PDF
                     $dompdf->render();
 
-                    $pdfName = $intervention->getClient()->getLastName() . '-RAPPORT-' . time() . '.pdf';
+                    $pdfName = $intervention->getClient()->getLastName().'-RAPPORT-'.time().'.pdf';
                     // Output the generated PDF to Browser (force download)
                     $dompdf->stream($pdfName, [
-                        "Attachment" => true,
+                        "Attachment" => true
                     ]);
                     break;
+
+                    case "both":
+                        $cleaningSoftwares = $sr->findAllByType('Nettoyage');
+                        $actions = $ar->findAll();
+    
+                        // Configure Dompdf according to your needs
+                        $pdfOptions = new Options();
+                        $pdfOptions->set('defaultFont', 'Arial');
+    
+                        // Instantiate Dompdf with our options
+                        $dompdf = new Dompdf($pdfOptions);
+    
+                        $interventionReportId = $intervention->getInterventionReport()->getId();
+                        $softwares = $sirr->findAllByReport($interventionReportId);
+                        $actions = $intervention->getInterventionReport()->getActions();
+                        $booklets = $intervention->getInterventionReport()->getBooklets();
+                        $technicians = $intervention->getInterventionReport()->getTechnicians();
+    
+                        // Configure Dompdf according to your needs
+                        $pdfOptions = new Options();
+                        $pdfOptions->set('defaultFont', 'Arial');
+    
+                        // Instantiate Dompdf with our options
+                        $dompdf = new Dompdf($pdfOptions);
+    
+                        // Retrieve the HTML generated in our twig file
+                        $html = $this->renderView('intervention/both_pdf.html.twig', [
+                            'intervention' => $intervention,
+                            'softwares' => $softwares,
+                            'actions' => $actions,
+                            'booklets' => $booklets,
+                            'technicians' => $technicians,
+                            'intervention' => $intervention,
+                            'cleaningSoftwares' => $cleaningSoftwares,
+                            'actions' => $actions,
+                        ]);
+    
+                        // Load HTML to Dompdf
+                        $dompdf->loadHtml($html);
+    
+                        // (Optional) Setup the paper size and orientation 'portrait' or 'portrait'
+                        $dompdf->setPaper('A4', 'portrait');
+    
+                        // Render the HTML as PDF
+                        $dompdf->render();
+    
+                        $pdfName = $intervention->getClient()->getLastName().'-DEMANDE_RAPPORT-'.time().'.pdf';
+                        // Output the generated PDF to Browser (force download)
+                        $dompdf->stream($pdfName, [
+                            "Attachment" => true
+                        ]);
+                        break;
             }
         }
 
@@ -273,55 +322,52 @@ class InterventionController extends AbstractController
         ]);
     }
 
-    /**
-     * @Route("/{id}/report", name="intervention_report", methods={"GET","POST"})
-     */
+    #[Route("/{id}/report", name: "intervention_report", methods: ["GET","POST"])]
     public function report(Request $request, EntityManagerInterface $em, Intervention $intervention, SoftwareRepository $sr, BookletRepository $br, ActionRepository $ar, SoftwareInterventionReportRepository $sirr, BillingLineRepository $blr, TechnicianRepository $tr): Response
     {
-        $em = $em;
+        // $em = $em;
 
         $interventionReport = $intervention->getInterventionReport();
         $step = $interventionReport->getStep();
-
+        
         if ($request->query->has('step')) {
 
             $setup = $request->query->get('step');
 
             switch ($setup) {
                 case "next":
-                    $interventionReport->setStep($step + 1);
+                    $interventionReport->setStep($step+1);
                     $em->persist($interventionReport);
                     $em->flush();
-
+        
                     return $this->redirectToRoute('intervention_report', [
                         'id' => $intervention->getId(),
                     ]);
                     break;
 
                 case "previous":
-                    $interventionReport->setStep($step - 1);
-                    $em->persist($interventionReport);
-                    $em->flush();
-
+                    if($step > 1){
+                        $interventionReport->setStep($step-1);
+                        $em->persist($interventionReport);
+                        $em->flush();
+                    }
                     return $this->redirectToRoute('intervention_report', [
                         'id' => $intervention->getId(),
                     ]);
                     break;
-
+                
                 case "restart":
                     $interventionReport->setStep(1);
                     $em->persist($interventionReport);
                     $em->flush();
-
+        
                     return $this->redirectToRoute('intervention_report', [
                         'id' => $intervention->getId(),
                     ]);
                     break;
             }
-        }
-
-        dump($step);
-
+        } 
+            
         $softwares = [];
         $booklets = $br->findAll();
         $actions = $ar->findAll();
@@ -332,9 +378,8 @@ class InterventionController extends AbstractController
 
         switch ($step) {
             case 1:
-                // Techniciens
                 $irTechnicians = $interventionReport->getTechnicians();
-                foreach ($irTechnicians as $irTechnician) {
+                foreach ( $irTechnicians as $irTechnician ) {
                     $interventionReport->removeTechnician($irTechnician);
                 }
                 $em->flush();
@@ -344,14 +389,14 @@ class InterventionController extends AbstractController
                     if ($request->request->has('technicians')) {
                         $technicians = $request->request->get('technicians');
 
-                        foreach ($technicians as $technician) {
+                        foreach ( $technicians as $technician ) {
                             $technician = $tr->findOneById($technician);
                             $interventionReport->addTechnician($technician);
                             $em->persist($interventionReport);
                         }
                     }
 
-                    $interventionReport->setStep($step + 1);
+                    $interventionReport->setStep($step+1);
                     $em->persist($interventionReport);
                     $em->flush();
 
@@ -362,13 +407,12 @@ class InterventionController extends AbstractController
                 break;
 
             case 2:
-                // Logiciels de nettoyage
                 $intervention->getInterventionReport()->setSeverityProblem([]);
-                $irSoftwares = $sirr->findAllByReportAndAction($interventionReport->getId(), "Nettoyage");
-                foreach ($irSoftwares as $ele) {
+                $irSoftwares = $sirr->findAllByReportAndAction($interventionReport->getId(),"Nettoyage");
+                foreach ( $irSoftwares as $ele ) {
                     $em->remove($ele);
                 }
-                $interventionReport->setInternalAnalysis(null);
+                $interventionReport->setInternalAnalysis(NULL);
                 $em->flush();
 
                 $softwares = $sr->findAllByType('Nettoyage');
@@ -378,7 +422,8 @@ class InterventionController extends AbstractController
                     if ($request->request->has('cleaning-software')) {
 
                         $cleaningSoftwares = $request->request->get('cleaning-software');
-                        foreach ($cleaningSoftwares as $softwareId) {
+                        foreach ( $cleaningSoftwares as $softwareId ) {
+                        
                             $software = $sr->findOneById($softwareId);
                             $softwareOperation = new SoftwareInterventionReport();
                             $softwareOperation->setSoftware($software);
@@ -397,10 +442,10 @@ class InterventionController extends AbstractController
                         $internalAnalysis = $request->request->get('internal-analysis');
                         $interventionReport->setInternalAnalysis($internalAnalysis);
                     }
-
+                    
                     $severity = $request->request->get('severity');
                     $interventionReport->setSeverity($severity);
-                    $interventionReport->setStep($step + 1);
+                    $interventionReport->setStep($step+1);
                     $em->persist($interventionReport);
                     $em->flush();
 
@@ -411,9 +456,8 @@ class InterventionController extends AbstractController
                 break;
 
             case 3:
-                // Actions
                 $irActions = $interventionReport->getActions();
-                foreach ($irActions as $irAction) {
+                foreach ( $irActions as $irAction ) {
                     $interventionReport->removeAction($irAction);
                 }
                 $em->flush();
@@ -423,14 +467,14 @@ class InterventionController extends AbstractController
                     if ($request->request->has('actions')) {
                         $actions = $request->request->get('actions');
 
-                        foreach ($actions as $action) {
+                        foreach ( $actions as $action ) {
                             $action = $ar->findOneById($action);
                             $interventionReport->addAction($action);
                             $em->persist($interventionReport);
                         }
                     }
 
-                    $interventionReport->setStep($step + 1);
+                    $interventionReport->setStep($step+1);
                     $em->persist($interventionReport);
                     $em->flush();
 
@@ -441,13 +485,12 @@ class InterventionController extends AbstractController
                 break;
 
             case 4:
-                // Installation/mise à jour de logiciels
-                $irSoftwares = $sirr->findAllByReportAndAction($interventionReport->getId(), "Installé");
-                foreach ($irSoftwares as $ele) {
+                $irSoftwares = $sirr->findAllByReportAndAction($interventionReport->getId(),"Installé");
+                foreach ( $irSoftwares as $ele ) {
                     $em->remove($ele);
                 }
-                $irSoftwares = $sirr->findAllByReportAndAction($interventionReport->getId(), "Mis à jour");
-                foreach ($irSoftwares as $ele) {
+                $irSoftwares = $sirr->findAllByReportAndAction($interventionReport->getId(),"Mis à jour");
+                foreach ( $irSoftwares as $ele ) {
                     $em->remove($ele);
                 }
                 $em->flush();
@@ -459,12 +502,12 @@ class InterventionController extends AbstractController
                     $parametersList = $request->request->all();
                     $parametersLength = count($parametersList);
 
-                    $parametersList = array_slice($parametersList, 0, $parametersLength - 1, true);
+                    $parametersList = array_slice($parametersList, 0, $parametersLength-1, true);
                     $parametersList = array_slice($parametersList, 1, $parametersLength, true);
                     $parametersLength = count($parametersList);
 
                     $parametersKeys = array_keys($parametersList);
-
+                    
                     for ($i = 0; $i < $parametersLength; $i++) {
                         $parameter = explode("-", $parametersKeys[$i]);
                         $softwareId = $parameter[1];
@@ -478,7 +521,7 @@ class InterventionController extends AbstractController
                         $em->persist($softwareOperation);
                     }
 
-                    $interventionReport->setStep($step + 1);
+                    $interventionReport->setStep($step+1);
                     $em->persist($interventionReport);
                     $em->flush();
 
@@ -489,9 +532,8 @@ class InterventionController extends AbstractController
                 break;
 
             case 5:
-                // Activation Windows
                 $interventionReport->setWindowsInstall([]);
-                $interventionReport->setWindowsVersion(null);
+                $interventionReport->setWindowsVersion(NULL);
                 $em->flush();
 
                 if ($request->request->has('data')) {
@@ -506,7 +548,7 @@ class InterventionController extends AbstractController
                         $interventionReport->setWindowsVersion($windowsVersion);
                     }
 
-                    $interventionReport->setStep($step + 1);
+                    $interventionReport->setStep($step+1);
                     $em->persist($interventionReport);
                     $em->flush();
 
@@ -516,10 +558,42 @@ class InterventionController extends AbstractController
                 }
                 break;
 
-            case 6:
-                // Fourniture d'une brochure
+            case 6:            
+                
+                $interventionReport->setDiskState(NULL);
+                $interventionReport->setUptime(NULL);
+                $interventionReport->setBatteryDegradation(NULL);
+                $em->flush();
+
+                if ($request->request->has('data')) {
+                    if ($request->request->has('disk-state')) {
+                        $diskState = $request->request->get('disk-state');
+                        $interventionReport->setDiskState($diskState);
+                    }
+            
+                    if ($request->request->has('uptime')) {
+                        $uptime = $request->request->get('uptime');
+                        $interventionReport->setUptime($uptime);
+                    }
+            
+                    if ($request->request->has('battery-degradation')) {
+                        $batteryDegradation = $request->request->get('battery-degradation');
+                        $interventionReport->setBatteryDegradation($batteryDegradation);
+                    }
+            
+                    $interventionReport->setStep($step+1);
+                    $em->persist($interventionReport);
+                    $em->flush();
+            
+                    return $this->redirectToRoute('intervention_report', [
+                        'id' => $intervention->getId(),
+                    ]);
+                }
+                break;                
+
+            case 7:
                 $irBooklets = $interventionReport->getBooklets();
-                foreach ($irBooklets as $irBooklet) {
+                foreach ( $irBooklets as $irBooklet ) {
                     $interventionReport->removeBooklet($irBooklet);
                 }
                 $em->flush();
@@ -529,34 +603,13 @@ class InterventionController extends AbstractController
                     if ($request->request->has('booklets')) {
                         $booklets = $request->request->get('booklets');
 
-                        foreach ($booklets as $booklet) {
+                        foreach ( $booklets as $booklet ) {
                             $booklet = $br->findOneById($booklet);
                             $interventionReport->addBooklet($booklet);
                             $em->persist($interventionReport);
                         }
                     }
-                    $interventionReport->setStep($step + 1);
-                    $em->persist($interventionReport);
-                    $em->flush();
-
-                    return $this->redirectToRoute('intervention_report', [
-                        'id' => $intervention->getId(),
-                    ]);
-                }
-                break;
-
-            case 7:
-                // Observations sur l'intervention
-                $interventionReport->setComment(null);
-
-                if ($request->request->has('data')) {
-
-                    if ($request->request->has('comment')) {
-                        $comment = $request->request->get('comment');
-
-                        $interventionReport->setComment($comment);
-                    }
-                    $interventionReport->setStep($step + 1);
+                    $interventionReport->setStep($step+1);
                     $em->persist($interventionReport);
                     $em->flush();
 
@@ -567,7 +620,26 @@ class InterventionController extends AbstractController
                 break;
 
             case 8:
-                // Facture et informations
+                $interventionReport->setComment(NULL);
+
+                if ($request->request->has('data')) {
+
+                    if ($request->request->has('comment')) {
+                        $comment = $request->request->get('comment');
+
+                        $interventionReport->setComment($comment);
+                    }
+                    $interventionReport->setStep($step+1);
+                    $em->persist($interventionReport);
+                    $em->flush();
+
+                    return $this->redirectToRoute('intervention_report', [
+                        'id' => $intervention->getId(),
+                    ]);
+                }
+                break;
+            
+            case 9:
                 if ($request->request->has('delete-billing-line')) {
                     $billingLineId = $request->request->get('billing-line-id');
 
@@ -584,11 +656,11 @@ class InterventionController extends AbstractController
                         'id' => $intervention->getId(),
                     ]);
                 }
-
+                
                 if ($billingLineForm->isSubmitted() && $billingLineForm->isValid()) {
 
-                    $em = $em;
-
+                    // $em = $em;
+        
                     $billingLine->setIntervention($intervention);
                     $em->persist($billingLine);
                     $em->flush();
@@ -615,9 +687,7 @@ class InterventionController extends AbstractController
         ]);
     }
 
-    /**
-     * @Route("/{id}/edit", name="intervention_edit", methods={"GET","POST"})
-     */
+    #[Route("/{id}/edit", name: "intervention_edit", methods: ["GET","POST"])]
     public function edit(Request $request, Intervention $intervention): Response
     {
         $form = $this->createForm(InterventionType::class, $intervention);
@@ -641,15 +711,13 @@ class InterventionController extends AbstractController
         ]);
     }
 
-    /**
-     * @Route("/{id}", name="intervention_delete", methods={"DELETE"})
-     */
+    #[Route("/{id}", name: "intervention_delete", methods: ["DELETE"])]
     public function delete(Request $request, EntityManagerInterface $em, Intervention $intervention, BillingLineRepository $blr): Response
     {
-        if ($this->isCsrfTokenValid('delete' . $intervention->getId(), $request->request->get('_token'))) {
+        if ($this->isCsrfTokenValid('delete'.$intervention->getId(), $request->request->get('_token'))) {
 
             $billingLines = $blr->findAllByIntervention($intervention);
-
+            
             foreach ($billingLines as $billingLine) {
                 $em->remove($billingLine);
             }

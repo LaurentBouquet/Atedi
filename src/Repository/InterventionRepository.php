@@ -79,6 +79,18 @@ class InterventionRepository extends ServiceEntityRepository
         ;
     }
 
+    public function findAllByProp($id)
+    {
+        return $this->createQueryBuilder('i')
+            ->leftJoin('i.props', 'p')
+            ->andWhere('p.id = :id')
+            ->setParameter('id', $id)
+            ->orderBy('i.id', 'DESC')
+            ->getQuery()
+            ->getResult()
+        ;
+    }
+
     public function findAllByOperatingSystem($id)
     {
         return $this->createQueryBuilder('i')
